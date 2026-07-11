@@ -1,0 +1,34 @@
+{
+  "name": "restock",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Local-first household grocery app: server build for the laptop, standalone PWA build for phones.",
+  "scripts": {
+    "dev": "vite",
+    "dev:standalone": "vite --mode standalone",
+    "build": "vite build",
+    "build:standalone": "vite build --mode standalone",
+    "start": "node server/index.js",
+    "test:shared": "node scripts/test-shared.mjs",
+    "verify:server": "node scripts/verify-server.mjs",
+    "verify:standalone": "node scripts/verify-standalone.mjs",
+    "verify": "npm run test:shared && npm run build && npm run build:standalone && npm run verify:server && npm run verify:standalone"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.2.0",
+    "express": "^4.21.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.30.0",
+    "sql.js": "^1.13.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "playwright-core": "^1.50.0",
+    "tailwindcss": "^4.1.0",
+    "vite": "^6.3.5",
+    "vite-plugin-pwa": "^1.0.0"
+  }
+}
