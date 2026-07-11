@@ -419,7 +419,7 @@ export function createApi(db, opts = {}) {
       const run = db.transaction(() => {
         const e = entryRow(entryId);
         if (!e) throw new Error('Entry not found');
-        if (e.status !== 'open') return entryRow(entryId);
+        if (e.status !== 'open') return { entry: entryRow(entryId), eventId: null };
         const trip = openTripRow();
         const at = now();
         const finalQty = qty ?? e.qty ?? 1;
@@ -428,8 +428,9 @@ export function createApi(db, opts = {}) {
           `UPDATE shopping_list_items SET status = 'checked', qty = ?, unit = ?, updated_at = ?
            WHERE entry_id = ?`
         ).run(finalQty, finalUnit, at, entryId);
+        let eventId = null;
         if (e.item_id) {
-          insertPurchase({
+          eventId = insertPurchase({
             itemId: e.item_id, tripId: trip ? trip.id : null, date: at,
             qty: finalQty, unit: finalUnit, price,
             storeId: trip ? trip.store_id : null,
@@ -441,7 +442,35 @@ export function createApi(db, opts = {}) {
               .run(finalQty, at, item.id);
           }
         }
-        return entryRow(entryId);
+        return { entry: entryRow(entryId), eventId };
+      });
+      return run();
+    },
+
+    // Adjust qty/price of a just-created purchase from the trip-mode inline
+    // editor, before the trip bundle is shared. Same event_id, final values.
+    amendPurchase({ eventId, qty, unit, price }) {
+      const run = db.transaction(() => {
+        const p = db.prepare('SELECT * FROM purchases WHERE event_id = ?').get(eventId);
+        if (!p) throw new Error('Purchase not found');
+        const newQty = qty ?? p.qty;
+        db.prepare('UPDATE purchases SET qty = ?, unit = ?, price = ? WHERE event_id = ?')
+          .run(newQty, unit !== undefined ? unit : p.unit,
+               price !== undefined ? price : p.price, eventId);
+        const item = db.prepare('SELECT * FROM items WHERE id = ?').get(p.item_id);
+        if (item && item.is_staple && newQty !== p.qty) {
+          db.prepare('UPDATE items SET stock = MAX(0, COALESCE(stock, 0) + ?), updated_at = ? WHERE id = ?')
+            .run(newQty - p.qty, now(), item.id);
+        }
+        // Keep the checked list entry's qty in step for the human-readable block.
+        const entry = db.prepare(
+          `SELECT * FROM shopping_list_items WHERE item_id = ? AND status = 'checked'
+           ORDER BY updated_at DESC LIMIT 1`
+        ).get(p.item_id);
+        if (entry && qty != null) {
+          db.prepare('UPDATE shopping_list_items SET qty = ? WHERE id = ?').run(newQty, entry.id);
+        }
+        return db.prepare('SELECT * FROM purchases WHERE event_id = ?').get(eventId);
       });
       return run();
     },
