@@ -21,6 +21,11 @@ One codebase, two ways to run it:
 Both use the identical data format: a backup exported from either one imports
 cleanly into the other.
 
+**Documentation:** [Quick Start](docs/QUICKSTART.md) ·
+[Installation](docs/INSTALL.md) · [Configuration](docs/CONFIGURATION.md) ·
+[User Guide](docs/USER-GUIDE.md) · [Developer Guide](docs/DEVELOPER.md) ·
+[Troubleshooting](docs/TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md)
+
 ## Running on Windows (server build)
 
 1. **Install Node.js** (once): download the LTS version from
@@ -105,10 +110,14 @@ npm run build           # server frontend -> dist/
 npm run build:standalone# PWA -> dist-standalone/ (set VITE_BASE for a subpath)
 npm start               # Express + better-sqlite3 on :8787
 npm run verify          # everything below
+npm run lint            # ESLint
 npm run test:shared     # data-layer tests on BOTH engines (better-sqlite3 + sql.js)
 npm run verify:server   # server build end-to-end (RPC + real browser)
 npm run verify:standalone # PWA under a simulated GitHub Pages subpath (Playwright)
+npm run screenshots     # regenerate the User Guide screenshots
 ```
+
+More detail in the [Developer Guide](docs/DEVELOPER.md).
 
 Architecture in one paragraph: all schema and business logic live in
 `shared/` as plain functions over a db handle. The server runs them on
