@@ -52,6 +52,12 @@ Raddish-1
 Avocado -5
 [09:40, 7/7/2026] A: Parsley -2`;
 
+// Any uncaught exception on any page fails the whole suite.
+const pageErrors = [];
+function trapErrors(page) {
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+}
+
 async function newAppContext(deviceName) {
   const context = await browser.newContext();
   const external = [];
@@ -66,6 +72,7 @@ async function newAppContext(deviceName) {
     return route.continue();
   });
   const page = await context.newPage();
+  trapErrors(page);
   await page.goto(BASE);
   await page.fill('[data-testid="device-name-input"]', deviceName);
   await page.click('[data-testid="device-name-save"]');
@@ -73,7 +80,7 @@ async function newAppContext(deviceName) {
   return { context, page, external };
 }
 
-async function settle(page) {
+async function settle() {
   // Let the debounced IndexedDB persistence flush.
   await sleep(1100);
 }
@@ -117,7 +124,7 @@ console.log('— boot, seed, zero external requests —');
   await page.fill('[data-testid="add-box"]', 'Persist Test 123');
   await page.click('[data-testid="add-free-text"]');
   await page.waitForSelector('text=Persist Test 123');
-  await settle(page);
+  await settle();
   await page.reload();
   await page.waitForSelector('[data-testid="list-groups"]');
   check(await page.locator('text=Persist Test 123').isVisible(), 'entry added via UI survives a full page reload');
@@ -157,7 +164,7 @@ console.log('— boot, seed, zero external requests —');
   check(/From Tester: 1 list items, 0 purchases/.test(previewText), 'share-target request populates the Import preview');
 
   check(external.length === 0, 'still zero external requests after visiting every screen');
-  await settle(page);
+  await settle();
   await context.close();
 }
 
@@ -166,6 +173,7 @@ console.log('\n— deep link BEFORE any service worker exists (404.html path) �
 {
   const context = await browser.newContext();
   const page = await context.newPage();
+  trapErrors(page);
   const resp = await page.goto(`${BASE}settings`);
   check(resp.status() === 404, `Pages serves deep link via 404.html (status ${resp.status()})`);
   await page.waitForSelector('[data-testid="device-name-input"]');
@@ -182,6 +190,7 @@ console.log('\n— service worker registers; app fully works offline —');
 {
   const context = await browser.newContext();
   const page = await context.newPage();
+  trapErrors(page);
   await page.goto(BASE);
   await page.fill('[data-testid="device-name-input"]', 'Offline test');
   await page.click('[data-testid="device-name-save"]');
@@ -191,7 +200,7 @@ console.log('\n— service worker registers; app fully works offline —');
     return regs.some((r) => r.active);
   }), { timeout: 20000 });
   check(true, 'service worker registers and activates');
-  await settle(page);
+  await settle();
 
   await context.setOffline(true);
   await page.reload();
@@ -205,7 +214,7 @@ console.log('\n— service worker registers; app fully works offline —');
   await page.waitForSelector('[data-testid="history-screen"]');
   check(true, 'deep link renders offline via SW navigateFallback');
   await context.setOffline(false);
-  await settle(page);
+  await settle();
   await context.close();
 }
 
@@ -247,7 +256,7 @@ console.log('\n— acceptance 1: parser fixture in Import preview —');
   await page.goto(BASE);
   await page.waitForSelector('[data-testid="list-groups"]');
   check(await page.locator('[data-testid="list-entry"]:has-text("Tofu")').isVisible(), 'committed parse lands on the shopping list');
-  await settle(page);
+  await settle();
   await context.close();
 }
 
@@ -323,7 +332,7 @@ console.log('\n— acceptance 2 + 3: two-phone convergence and idempotency —')
   const rowsA2 = await historyRows(A.page);
   check(JSON.stringify(rowsA2) === JSON.stringify(rowsA), 're-import changes no row counts');
 
-  await settle(A.page); await settle(B.page);
+  await settle();
   await A.context.close(); await B.context.close();
 }
 
@@ -357,7 +366,7 @@ console.log('\n— acceptance 4: staples —');
   await page.waitForSelector('[data-testid="list-entry"]:has-text("Olive oil")');
   const entryText = await page.locator('[data-testid="list-entry"]:has-text("Olive oil")').textContent();
   check(/stock/.test(entryText), 'staple below min auto-appears on list with source=stock');
-  await settle(page);
+  await settle();
   await context.close();
 }
 
@@ -385,10 +394,40 @@ console.log('\n— acceptance 5: cadence —');
   await dueRice.locator('[data-testid="due-snooze"]').click();
   await dueRice.waitFor({ state: 'detached' });
   check(true, 'snoozed item disappears from Due');
-  await settle(page);
+  await settle();
+  await context.close();
+}
+
+// ---------------------------------------------------------------------------
+console.log('\n— undo check-off and cancel trip —');
+{
+  const { context, page } = await newAppContext('Undo test');
+  // Cancel an accidentally started trip.
+  await page.click('[data-testid="start-trip"]');
+  await page.click('[data-testid="confirm-start-trip"]');
+  await page.waitForSelector('[data-testid="trip-banner"]');
+  await page.click('[data-testid="cancel-trip"]');
+  await page.waitForSelector('[data-testid="start-trip"]');
+  check(true, 'accidental trip can be cancelled (no bundle, back to list)');
+
+  // Mis-tap a checkbox, then undo.
+  await page.click('[data-testid="start-trip"]');
+  await page.click('[data-testid="confirm-start-trip"]');
+  await page.waitForSelector('[data-testid="trip-banner"]');
+  const before = await page.locator('[data-testid="trip-entry"]').count();
+  await page.locator('[data-testid="trip-checkbox"]').first().click();
+  await page.waitForSelector('[data-testid="purchase-editor"]');
+  await page.click('[data-testid="purchase-undo"]');
+  await page.waitForSelector('[data-testid="purchase-editor"]', { state: 'detached' });
+  await waitFor(async () => (await page.locator('[data-testid="trip-entry"]').count()) === before);
+  check(true, 'undo reopens the entry in trip mode');
+  const rows = await historyRows(page);
+  check(rows.length === 0, 'undo leaves no purchase behind');
+  await settle();
   await context.close();
 }
 
 await browser.close();
 server.close();
+check(pageErrors.length === 0, `no uncaught page errors anywhere (${pageErrors.length})${pageErrors.length ? ': ' + pageErrors[0] : ''}`);
 finish('verify-standalone');

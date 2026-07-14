@@ -7,7 +7,7 @@ import { UNSORTED_CATEGORY } from '../../shared/constants.js';
 export function ShareModal({ text, title, onClose }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-3" data-testid="share-modal">
+    <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-3" data-testid="share-modal" role="dialog" aria-modal="true" aria-label="Share sync bundle">
       <div className="bg-white rounded-2xl p-4 w-full max-w-md shadow-xl">
         <h2 className="font-bold text-lg mb-2">{title || 'Share sync bundle'}</h2>
         <p className="text-sm text-slate-600 mb-2">Send this to the other phone (WhatsApp works great). It imports it via Share → Restock, or by pasting into its Import screen.</p>
@@ -74,13 +74,14 @@ function AddBox({ tripMode, categories, onDone }) {
       eventId = res.eventId;
     }
     reset();
-    onDone(eventId);
+    onDone(eventId, entry);
   };
 
   return (
     <div className="relative">
       <input
         data-testid="add-box"
+        aria-label="Add to shopping list"
         className="w-full border border-slate-300 rounded-xl px-4 py-3 text-lg bg-white"
         placeholder={tripMode ? 'Add & check (bought something extra?)' : 'Add to list…'}
         value={q}
@@ -236,13 +237,22 @@ function TripRow({ entry, checked, onCheck }) {
 }
 
 // Inline qty/price editor after a check-off. Price is optional and skippable
-// with one tap; never blocks the flow.
-function PurchaseEditor({ pending, onDone }) {
+// with one tap; never blocks the flow. Undo reverses a mis-tap on the spot
+// (the purchase has not been shared yet, so it can safely be deleted).
+function PurchaseEditor({ pending, onDone, onUndo }) {
   const [qty, setQty] = useState(pending.qty);
   const [price, setPrice] = useState('');
   return (
     <div className="fixed bottom-16 inset-x-0 px-3 z-40" data-testid="purchase-editor">
       <div className="bg-slate-800 text-white rounded-2xl p-3 shadow-xl flex items-center gap-2 max-w-md mx-auto">
+        <button
+          aria-label={`undo checking off ${pending.name}`}
+          className="px-2 py-2 text-amber-300 font-semibold"
+          data-testid="purchase-undo"
+          onClick={onUndo}
+        >
+          Undo
+        </button>
         <span className="font-medium truncate flex-1">{pending.name}</span>
         <input
           type="number" step="any" min="0" inputMode="decimal"
@@ -299,9 +309,12 @@ export default function ListScreen() {
 
   const checkEntry = async (entry) => {
     const res = await rpc('checkEntry', { entryId: entry.entry_id });
-    if (res.eventId) {
-      setPending({ eventId: res.eventId, name: entry.item_name || entry.free_text, qty: res.entry.qty });
-    }
+    setPending({
+      eventId: res.eventId,
+      entryId: entry.entry_id,
+      name: entry.item_name || entry.free_text,
+      qty: res.entry.qty,
+    });
     refresh();
   };
 
@@ -312,9 +325,21 @@ export default function ListScreen() {
       <header className={`sticky top-0 z-30 px-3 pt-3 pb-2 ${tripMode ? 'bg-emerald-700' : 'bg-slate-50'}`}>
         {tripMode && (
           <div className="flex items-center justify-between text-white mb-2" data-testid="trip-banner">
-            <span className="font-bold text-lg">
+            <span className="font-bold text-lg flex-1 truncate">
               Trip{data.trip.storeName ? ` · ${data.trip.storeName}` : ''}
             </span>
+            {data.checkedThisTrip.length === 0 && (
+              <button
+                data-testid="cancel-trip"
+                className="text-emerald-100 underline mr-3 py-2"
+                onClick={async () => {
+                  await rpc('cancelTrip');
+                  refresh();
+                }}
+              >
+                Cancel
+              </button>
+            )}
             <button
               data-testid="finish-trip"
               className="bg-white text-emerald-800 rounded-xl px-4 py-2 font-bold active:bg-emerald-100"
@@ -334,7 +359,17 @@ export default function ListScreen() {
         <AddBox
           tripMode={tripMode}
           categories={data.categories}
-          onDone={(eventId) => {
+          onDone={(eventId, entry) => {
+            // Spontaneous trip-mode buys get the same qty/price/undo editor
+            // as a normal check-off.
+            if (eventId && entry) {
+              setPending({
+                eventId,
+                entryId: entry.entry_id,
+                name: entry.item_name || entry.free_text,
+                qty: entry.qty,
+              });
+            }
             refresh();
           }}
         />
@@ -473,7 +508,7 @@ export default function ListScreen() {
       </footer>
 
       {storePicker && (
-        <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-3" data-testid="store-picker">
+        <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-3" data-testid="store-picker" role="dialog" aria-modal="true" aria-label="Choose store">
           <div className="bg-white rounded-2xl p-4 w-full max-w-sm shadow-xl">
             <h2 className="font-bold text-lg mb-3">Where are you shopping?</h2>
             <select
@@ -507,11 +542,16 @@ export default function ListScreen() {
         <PurchaseEditor
           pending={pending}
           onDone={async (edit) => {
-            if (edit) {
+            if (edit && pending.eventId) {
               await rpc('amendPurchase', { eventId: pending.eventId, qty: edit.qty, price: edit.price });
               refresh();
             }
             setPending(null);
+          }}
+          onUndo={async () => {
+            await rpc('undoCheck', { entryId: pending.entryId, eventId: pending.eventId });
+            setPending(null);
+            refresh();
           }}
         />
       )}

@@ -18,6 +18,7 @@ export default function ItemDetailScreen() {
   const [data, setData] = useState(null);
   const [alias, setAlias] = useState('');
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(null);
 
   const refresh = useCallback(async () => setData(await rpc('getItem', { itemId: parseInt(id, 10) })), [id]);
   useEffect(() => { refresh(); }, [refresh]);
@@ -26,9 +27,14 @@ export default function ItemDetailScreen() {
   const { item, aliases, purchases, cadence, categories } = data;
 
   const save = async (patch) => {
-    await rpc('updateItem', { itemId: item.id, ...patch });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1200);
+    setError(null);
+    try {
+      await rpc('updateItem', { itemId: item.id, ...patch });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1200);
+    } catch (err) {
+      setError(err.message);
+    }
     refresh();
   };
 
@@ -61,6 +67,7 @@ export default function ItemDetailScreen() {
           </Field>
         </div>
         {saved && <div className="text-emerald-700 text-sm">Saved ✓</div>}
+        {error && <div className="text-red-700 text-sm bg-red-50 rounded-lg p-2 mt-1" data-testid="item-error">{error}</div>}
         {snoozed && (
           <div className="mt-1 text-sm text-amber-700 bg-amber-50 rounded-lg p-2 flex items-center justify-between" data-testid="snooze-state">
             <span>Snoozed until {fmtDay(item.snoozed_until)}</span>

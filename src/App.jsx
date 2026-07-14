@@ -16,6 +16,34 @@ function CenteredCard({ children }) {
   );
 }
 
+// A crash anywhere in a screen must never leave the user staring at a blank
+// page — data is safe (persisted per write), so reloading always recovers.
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <CenteredCard>
+        <h1 className="text-xl font-bold mb-2">Something went wrong</h1>
+        <p className="text-slate-600 mb-1">Your data is safe — it is saved after every change.</p>
+        <p className="text-xs text-slate-400 mb-4 break-words">{String(this.state.error?.message || this.state.error)}</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="bg-emerald-600 text-white rounded-xl px-6 py-3 font-semibold active:bg-emerald-700"
+        >
+          Reload
+        </button>
+      </CenteredCard>
+    );
+  }
+}
+
 function SetupScreen({ onDone }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -109,6 +137,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
+      <ErrorBoundary>
       <Routes>
         <Route path="/" element={<ListScreen />} />
         <Route path="/import" element={<ImportScreen />} />
@@ -118,6 +147,7 @@ export default function App() {
         <Route path="/settings" element={<SettingsScreen deviceName={boot.deviceName} onDeviceNameChange={doBoot} />} />
         <Route path="*" element={<ListScreen />} />
       </Routes>
+      </ErrorBoundary>
       <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around pb-[env(safe-area-inset-bottom)]" data-testid="bottom-nav">
         {navTabs.map((t) => (
           <NavLink
