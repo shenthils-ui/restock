@@ -275,6 +275,63 @@ async function runSuite(engine) {
   E.api.addListEntry({ freeText: 'something' });
   E.api.resetAll();
   assert(E.api.boot().deviceName, 'reset keeps device name');
+
+  // --- undo check-off (mis-tap in the aisle) ---
+  const U = await newApi(engine, nowRef);
+  const milk = U.api.searchItems({ query: 'milk' })[0];
+  U.api.updateItem({ itemId: milk.id, isStaple: true, minStock: 1, stock: 2 });
+  U.api.startTrip({});
+  const milkEntry = U.api.listScreen().entries.find((e) => e.item_id === milk.id);
+  const checked = U.api.checkEntry({ entryId: milkEntry.entry_id, qty: 3 });
+  assert(checked.eventId, 'check-off returns the purchase event id');
+  eq(U.api.getItem({ itemId: milk.id }).item.stock, 5, 'staple stock rose on check (2 + 3)');
+  U.api.undoCheck({ entryId: milkEntry.entry_id, eventId: checked.eventId });
+  eq(U.api.history({ itemId: milk.id }).total, 0, 'undo deletes the just-created purchase');
+  eq(U.api.getItem({ itemId: milk.id }).item.stock, 2, 'undo reverts the staple stock');
+  const reopened = U.api.listScreen().entries.find((e) => e.item_id === milk.id);
+  assert(reopened && reopened.status === 'open', 'undo reopens the list entry');
+
+  // --- cancel trip ---
+  const openTripBefore = U.api.listScreen().trip;
+  assert(openTripBefore, 'trip still open');
+  U.api.cancelTrip();
+  assert(!U.api.listScreen().trip, 'cancelTrip closes the trip without a bundle');
+
+  // --- bundle import falls back to aliases (no duplicate items) ---
+  const P = await newApi(engine, nowRef);
+  const Q = await newApi(engine, nowRef);
+  const soy = Q.api.searchItems({ query: 'soy yogurt' })[0];
+  Q.api.addItemAlias({ itemId: soy.id, alias: 'Soya yogurt' });
+  // P renames its item so its canonical name matches Q's alias
+  const soyP = P.api.searchItems({ query: 'soy yogurt' })[0];
+  P.api.updateItem({ itemId: soyP.id, canonicalName: 'Soya yogurt' });
+  P.api.addListEntry({ itemId: soyP.id });
+  const itemsBefore = Q.api.catalog().items.length;
+  Q.api.applyBundle({ text: P.api.buildSyncBundle().bundleText });
+  eq(Q.api.catalog().items.length, itemsBefore, 'incoming canonical name matching a local alias creates no duplicate item');
+
+  // --- rename collision is a friendly error ---
+  let renameErr = null;
+  try {
+    P.api.updateItem({ itemId: P.api.searchItems({ query: 'onion' })[0].id, canonicalName: 'Tofu' });
+  } catch (err) { renameErr = err.message; }
+  assert(/already exists/.test(renameErr || ''), 'renaming onto an existing item gives a clear error');
+
+  // --- backup import refuses malformed payloads without wiping ---
+  const entriesBefore = P.api.listScreen().entries.length;
+  for (const bad of [
+    { kind: 'restock_backup', v: 1, schema_version: 1 },                      // no data
+    { kind: 'restock_backup', v: 1, schema_version: 1, data: { meta: 'x' } }, // wrong type
+    { kind: 'restock_backup', v: 1, schema_version: 1, data: { meta: [] } },  // no identity
+  ]) {
+    let threw = false;
+    try { P.api.importBackup({ backup: bad }); } catch { threw = true; }
+    assert(threw, 'malformed backup rejected');
+  }
+  eq(P.api.listScreen().entries.length, entriesBefore, 'rejected backups leave data untouched');
+
+  // --- search is safe with LIKE wildcards ---
+  eq(P.api.searchItems({ query: '%' }).length, 0, 'LIKE wildcards in search are escaped');
 }
 
 const engines = ['better-sqlite3', 'sql.js'];

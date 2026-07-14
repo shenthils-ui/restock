@@ -39,6 +39,11 @@ function PasteRow({ row, categories, onChange }) {
           {row.resolution === 'suggested' && (
             <span className="text-sky-700 text-sm ml-1" data-testid="preview-suggestion">→ {row.itemName}?</span>
           )}
+          {row.onList && (
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 ml-1" data-testid="preview-on-list">
+              already on list
+            </span>
+          )}
           {row.note && <div className="text-xs text-slate-500">{row.note}</div>}
         </div>
         {qtyBits}
@@ -59,10 +64,13 @@ function PasteRow({ row, categories, onChange }) {
             <Choice active={row.action === 'free'} onClick={() => set({ action: 'free' })} testid="choice-free">As text</Choice>
           </>
         )}
-        {row.resolution !== 'matched' && (
-          <Choice active={row.action === 'ignore'} onClick={() => set({ action: 'ignore' })} testid="choice-ignore">Ignore</Choice>
+        {row.resolution === 'matched' && (
+          <Choice active={row.action === 'add'} onClick={() => set({ action: 'add' })} testid="choice-add">Add</Choice>
         )}
-        {row.action === 'ignore' && (
+        <Choice active={row.action === 'ignore'} onClick={() => set({ action: 'ignore', rememberIgnore: false })} testid="choice-ignore">
+          {row.resolution === 'matched' ? 'Skip' : 'Ignore'}
+        </Choice>
+        {row.action === 'ignore' && row.resolution !== 'matched' && (
           <label className="flex items-center gap-1 px-2 py-1 text-slate-500">
             <input type="checkbox" checked={!!row.rememberIgnore} data-testid="remember-ignore"
                    onChange={(e) => set({ rememberIgnore: e.target.checked })} />
@@ -131,12 +139,21 @@ export default function ImportScreen() {
     }
   }, [params, runPreview]);
 
+  // After a share-target import is handled, drop the ?text=… from the URL so
+  // revisiting the tab doesn't re-run a stale preview.
+  const clearShareParams = () => {
+    if (params.get('text') || params.get('title') || params.get('url')) {
+      navigate('/import', { replace: true });
+    }
+  };
+
   const commit = async () => {
     const actionable = rows.filter((r) => r.kind === 'item');
     const res = await rpc('commitPaste', { rows: actionable });
     setResult({ kind: 'paste', added: res.added });
     setText('');
     setPreview(null);
+    clearShareParams();
   };
 
   const applyBundle = async () => {
@@ -144,6 +161,7 @@ export default function ImportScreen() {
     setResult({ kind: 'bundle', ...res });
     setText('');
     setPreview(null);
+    clearShareParams();
   };
 
   return (

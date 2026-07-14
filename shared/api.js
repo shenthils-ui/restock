@@ -60,9 +60,6 @@ export function createApi(db, opts = {}) {
     ).run(name.trim(), normalize(name), category || 'Other', unit, isStaple ? 1 : 0, minStock, at, at);
     return db.prepare('SELECT * FROM items WHERE id = ?').get(res.lastInsertRowid);
   }
-  function touchItem(itemId) {
-    db.prepare('UPDATE items SET updated_at = ? WHERE id = ?').run(now(), itemId);
-  }
   function storeName(storeId) {
     if (!storeId) return null;
     const row = db.prepare('SELECT name FROM stores WHERE id = ?').get(storeId);
@@ -250,7 +247,7 @@ export function createApi(db, opts = {}) {
 
   function bundleText({ tripId = null } = {}) {
     const payload = buildBundlePayload();
-    let lines, header;
+    let header;
     if (tripId) {
       const trip = db.prepare('SELECT * FROM trips WHERE id = ?').get(tripId);
       const tripPurchases = db.prepare(
@@ -350,14 +347,14 @@ export function createApi(db, opts = {}) {
     },
 
     searchItems({ query }) {
-      const q = normalize(query);
+      const q = normalize(query).replace(/([%_\\])/g, '\\$1');
       if (!q) return [];
       const like = `%${q}%`;
       const rows = db.prepare(
         `SELECT DISTINCT i.id, i.canonical_name AS name, i.category
          FROM items i LEFT JOIN item_aliases a ON a.item_id = i.id
-         WHERE i.normalized_name LIKE ? OR a.normalized_alias LIKE ?
-         ORDER BY CASE WHEN i.normalized_name LIKE ? THEN 0 ELSE 1 END, i.canonical_name
+         WHERE i.normalized_name LIKE ? ESCAPE '\\' OR a.normalized_alias LIKE ? ESCAPE '\\'
+         ORDER BY CASE WHEN i.normalized_name LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, i.canonical_name
          LIMIT 10`
       ).all(like, like, `${q}%`);
       return rows;
@@ -483,6 +480,45 @@ export function createApi(db, opts = {}) {
       return { trip: { ...trip, status: 'finished' }, bundleText: bundleText({ tripId: trip.id }) };
     },
 
+    // Close an accidentally started trip without producing a bundle. Any
+    // purchases already made during it are real and stay.
+    cancelTrip() {
+      const trip = openTripRow();
+      if (!trip) throw new Error('No open trip');
+      db.prepare(`UPDATE trips SET status = 'finished', finished_at = ? WHERE id = ?`)
+        .run(now(), trip.id);
+      return { ok: true };
+    },
+
+    // Undo a mis-tapped check-off, immediately after it happened. The
+    // purchase event was created moments ago on THIS device and has never
+    // been shared (bundles are only built on finish/share), so deleting it
+    // does not violate the append-only contract across devices.
+    undoCheck({ entryId, eventId = null }) {
+      const run = db.transaction(() => {
+        const e = entryRow(entryId);
+        if (!e) throw new Error('Entry not found');
+        const at = now();
+        if (eventId) {
+          const p = db.prepare('SELECT * FROM purchases WHERE event_id = ?').get(eventId);
+          if (p && p.device_id === deviceId()) {
+            db.prepare('DELETE FROM purchases WHERE event_id = ?').run(eventId);
+            const item = db.prepare('SELECT * FROM items WHERE id = ?').get(p.item_id);
+            if (item && item.is_staple) {
+              db.prepare('UPDATE items SET stock = MAX(0, COALESCE(stock, 0) - ?), updated_at = ? WHERE id = ?')
+                .run(p.qty, at, item.id);
+            }
+          }
+        }
+        if (e.status === 'checked') {
+          db.prepare(`UPDATE shopping_list_items SET status = 'open', updated_at = ? WHERE entry_id = ?`)
+            .run(at, entryId);
+        }
+        return entryRow(entryId);
+      });
+      return run();
+    },
+
     buildSyncBundle() {
       return { bundleText: bundleText() };
     },
@@ -505,6 +541,15 @@ export function createApi(db, opts = {}) {
         };
       }
       const { rows, store } = parsePaste(text, parseContext());
+      // Flag items that already have an open list entry so the preview can
+      // warn about duplicates (both adults often type the same item).
+      const openByItem = new Set(
+        db.prepare(`SELECT item_id FROM shopping_list_items WHERE status = 'open' AND item_id IS NOT NULL`)
+          .all().map((r) => r.item_id)
+      );
+      for (const row of rows) {
+        if (row.kind === 'item' && row.itemId && openByItem.has(row.itemId)) row.onList = true;
+      }
       return { type: 'paste', rows, store, categories: getJsonMeta('categories', []) };
     },
 
@@ -517,10 +562,12 @@ export function createApi(db, opts = {}) {
       const run = db.transaction(() => {
         const at = now();
         let itemsCreated = 0;
-        // Matching across phones is by normalized canonical name; create if missing.
+        // Matching across phones is by normalized canonical name, falling
+        // back to learned aliases so the same product never gets duplicated
+        // just because the two phones spell it differently.
         const resolveItem = (name, spec = null) => {
           if (!name) return null;
-          let item = findItemByNormalizedName(normalize(name));
+          let item = findItemByNameOrAlias(normalize(name));
           if (!item) {
             item = createItemRow({
               name,
@@ -679,6 +726,9 @@ export function createApi(db, opts = {}) {
       const item = db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
       if (!item) throw new Error('Item not found');
       const name = canonicalName !== undefined ? String(canonicalName).trim() : item.canonical_name;
+      const clash = db.prepare('SELECT id FROM items WHERE normalized_name = ? AND id != ?')
+        .get(normalize(name), itemId);
+      if (clash) throw new Error(`An item named “${name}” already exists`);
       db.prepare(
         `UPDATE items SET canonical_name = ?, normalized_name = ?, category = ?, default_unit = ?,
                 is_staple = ?, min_stock = ?, stock = ?, snoozed_until = ?, updated_at = ?
@@ -894,6 +944,18 @@ export function createApi(db, opts = {}) {
       // Insert parents before children; delete in reverse.
       const tables = ['meta', 'stores', 'store_aliases', 'items', 'item_aliases',
                       'trips', 'purchases', 'shopping_list_items', 'sync_log', 'peers'];
+      // Validate the payload BEFORE deleting anything — a truncated or
+      // hand-edited file must never be able to wipe the device.
+      if (!backup.data || typeof backup.data !== 'object') throw new Error('Backup file has no data section');
+      for (const t of tables) {
+        if (backup.data[t] !== undefined && !Array.isArray(backup.data[t])) {
+          throw new Error(`Backup file is corrupt (${t} is not a list)`);
+        }
+      }
+      const metaRows = backup.data.meta || [];
+      if (!metaRows.some((r) => r && r.key === 'device_id' && r.value)) {
+        throw new Error('Backup file is incomplete (no device identity) — refusing to replace data');
+      }
       const run = db.transaction(() => {
         for (const t of [...tables].reverse()) db.prepare(`DELETE FROM ${t}`).run();
         for (const t of tables) {
