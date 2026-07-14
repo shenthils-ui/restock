@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { launchBrowser, check, finish, waitFor, sleep } from './verify-lib.mjs';
+import { launchBrowser, check, finish, waitFor } from './verify-lib.mjs';
 
 const PORT = 8788;
 const BASE = `http://127.0.0.1:${PORT}`;

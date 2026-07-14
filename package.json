@@ -1,7 +1,7 @@
 {
   "name": "restock",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Local-first household grocery app: server build for the laptop, standalone PWA build for phones.",
   "scripts": {
@@ -10,10 +10,12 @@
     "build": "vite build",
     "build:standalone": "vite build --mode standalone",
     "start": "node server/index.js",
+    "lint": "eslint .",
     "test:shared": "node scripts/test-shared.mjs",
     "verify:server": "node scripts/verify-server.mjs",
     "verify:standalone": "node scripts/verify-standalone.mjs",
-    "verify": "npm run test:shared && npm run build && npm run build:standalone && npm run verify:server && npm run verify:standalone"
+    "verify": "npm run lint && npm run test:shared && npm run build && npm run build:standalone && npm run verify:server && npm run verify:standalone",
+    "screenshots": "node scripts/make-screenshots.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",
@@ -24,8 +26,12 @@
     "sql.js": "^1.13.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^10.7.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.7.0",
     "playwright-core": "^1.50.0",
     "tailwindcss": "^4.1.0",
     "vite": "^6.3.5",
