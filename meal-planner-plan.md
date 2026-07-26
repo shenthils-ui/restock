@@ -70,7 +70,15 @@ Shares the Restock SQLite database, pantry table, ingredient table and shell. Ne
 
 Reused from Restock (assumed to exist, adapt names):
 
-- `ingredient` — canonical item. Add columns if missing: `kcal_100g`, `protein_100g`, `carb_100g`, `fat_100g`, `fibre_100g`, `density_g_per_ml`, `nutrition_source`.
+- `ingredient` — canonical item. Add columns if missing: `kcal_100g`, `protein_100g`, `carb_100g`, `fat_100g`, `fibre_100g`, `density_g_per_ml`, `grams_per_piece`, `nutrition_source`.
+
+  Nutrition is stored per 100 g, so every quantity must reach grams to be counted.
+  `density_g_per_ml` bridges volume to mass. `grams_per_piece` bridges count to
+  mass, and without it an ingredient bought by the piece — an egg, an avocado —
+  can carry no macros at all. Both are nullable. A quantity that cannot be
+  converted to grams is reported as unknown and never silently treated as zero,
+  because a zero here reads as "this meal has no protein" and is indistinguishable
+  from the truth at a glance.
 - `pantry_stock` — on-hand quantity per ingredient.
 - `store`, `store_section` — add `sort_order` on section if missing.
 - `store_product` — ingredient to SKU, `pack_size`, `pack_unit`, `price_cents`, `section_id`.
@@ -171,6 +179,21 @@ Validator, run on import, before anything is written:
 3. No `exclude` ingredient present anywhere.
 4. No meal name or dominant ingredient inside its cooldown window.
 5. Computed per-serving macros within tolerance of target. Default tolerance: protein and fibre at or above target, kcal within 15 percent, carb and fat within 25 percent.
+
+### Comparison basis
+
+Targets on `mp_person` are per person per day. A plan is a pool of servings, not
+a set of days, so the two views compare against different denominators:
+
+- **Per serving.** Average macros per serving, against `target / meals_per_day`
+  (`meals_per_day` defaults to 3, stored in `meta`). Also computed per slot, so a
+  single protein-poor meal is visible even when the week averages out.
+- **Per week.** Plan totals divided by the number of people, against
+  `target × days_covered`, where `days_covered = servings_per_person / meals_per_day`.
+
+Coverage is reported alongside, never hidden. Underplanning is deliberate (N4),
+so a plan that covers three days of a seven-day week is working as intended and
+must not be rendered as five failed targets.
 
 Failures render as a report with a per-rule pass/fail line and a regenerate button for the offending slot only. Never auto-accept a partial pass.
 
