@@ -388,6 +388,13 @@ export function createMealsApi(db, { now, getMeta, setMeta }) {
     saveShoppingList({ planId }) {
       const { lines } = buildList(planId);
       const run = db.transaction(() => {
+        // Sources are deleted explicitly rather than left to ON DELETE
+        // CASCADE: this runs on every recompute, and if foreign_keys is ever
+        // off the orphans would accumulate silently on every save.
+        db.prepare(
+          `DELETE FROM mp_list_item_source
+           WHERE list_item_id IN (SELECT id FROM mp_list_item WHERE plan_id = ?)`
+        ).run(planId);
         db.prepare('DELETE FROM mp_list_item WHERE plan_id = ?').run(planId);
         for (const line of lines) {
           const res = db.prepare(
