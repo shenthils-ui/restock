@@ -4,6 +4,42 @@ All notable changes to Restock. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are app-level
 (the data formats carry their own version fields).
 
+## Unreleased
+
+### Added
+- **Meals module (Phases 0 and 1)** — weekly meal planning inside Restock,
+  spec in [meal-planner-plan.md](meal-planner-plan.md). Schema version 2:
+  new `mp_` tables plus nutrition columns on the existing `items` table.
+  - **Library**: meals of 4 to 7 ingredients, each tagged vegetable, protein,
+    grain or flavour base. Archive rather than delete, so old plans stay
+    readable.
+  - **Profiles**: per-person daily targets and exclude / avoid / prefer rules.
+  - **Plan**: build a week by hand from the library and set servings per meal.
+    A week is a pool of meals — no day assignment exists in the UI or schema.
+  - **Macro panel**: pass or fail against every target with the tolerance
+    shown, computed from the ingredient table and never from anything typed
+    into a screen. Coverage is stated rather than judging a deliberately short
+    week against a full one, and incomplete nutrition is reported instead of
+    being counted as zero.
+  - **Shopping list**: aggregates across meals, subtracts pantry stock, rounds
+    up to whole packs, sorts by aisle walk order, and records every
+    contributing meal per line. Degrades rather than fails — an unmapped
+    ingredient groups at the end, an unconvertible quantity is flagged on its
+    line. Plain-text export for WhatsApp.
+  - Unit conversion across g, kg, ml, l and piece, with `density_g_per_ml`
+    and `grams_per_piece` as explicit bridges. Volume never silently becomes
+    weight at 1:1.
+  - `npm run seed:meals` loads two hand-edited CSVs (aisle order, ingredients
+    with per-100 g nutrition); idempotent, so re-running after an edit updates
+    rather than duplicates.
+  - `npm run test:meals` (305 assertions on both engines, including migration
+    parity against a frozen v1 schema) and `npm run verify:meals-ui` (screens
+    driven in a real browser), both wired into `npm run verify`.
+
+### Fixed
+- `migrate()` never advanced its version counter, so the first migration case
+  added to it would have looped forever. Found while adding one.
+
 ## 1.1.0 — 2026-07-14
 
 ### Added
