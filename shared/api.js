@@ -11,6 +11,8 @@ import { normalize } from './normalize.js';
 import { initDb, seed, SCHEMA_SQL } from './schema.js';
 import { parsePaste, findBundleToken } from './parser.js';
 import { encodeBundle, decodeBundle, humanBlock } from './bundle.js';
+import { MP_TABLES_IN_FK_ORDER } from './meals/schema-mp.js';
+import { createMealsApi } from './meals/api.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -1007,7 +1009,9 @@ export function createApi(db, opts = {}) {
 
     resetAll() {
       const keepName = getMeta('device_name');
-      const tables = ['peers', 'sync_log', 'shopping_list_items', 'purchases', 'trips',
+      // Meals tables first: they reference items and stores.
+      const tables = [...MP_TABLES_IN_FK_ORDER,
+                      'peers', 'sync_log', 'shopping_list_items', 'purchases', 'trips',
                       'item_aliases', 'items', 'store_aliases', 'stores', 'meta'];
       const run = db.transaction(() => {
         for (const t of tables) db.prepare(`DELETE FROM ${t}`).run();
@@ -1018,6 +1022,10 @@ export function createApi(db, opts = {}) {
       return api.boot();
     },
   };
+
+  // Meals module methods live in their own file and are merged in here, so
+  // the module stays separable (AD6) without a second rpc surface.
+  Object.assign(api, createMealsApi(db, { now, getMeta, setMeta, getJsonMeta }));
 
   return api;
 }

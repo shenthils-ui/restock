@@ -4,6 +4,64 @@ All notable changes to Restock. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are app-level
 (the data formats carry their own version fields).
 
+## Unreleased
+
+### Added
+- **Meals module (Phases 0 and 1)** — weekly meal planning inside Restock,
+  spec in [meal-planner-plan.md](meal-planner-plan.md). Schema version 2:
+  new `mp_` tables plus nutrition columns on the existing `items` table.
+  - **Library**: meals of 4 to 7 ingredients, each tagged vegetable, protein,
+    grain or flavour base. Archive rather than delete, so old plans stay
+    readable.
+  - **Profiles**: per-person daily targets and exclude / avoid / prefer rules.
+  - **Plan**: build a week by hand from the library and set servings per meal.
+    A week is a pool of meals — no day assignment exists in the UI or schema.
+  - **Macro panel**: pass or fail against every target with the tolerance
+    shown, computed from the ingredient table and never from anything typed
+    into a screen. Coverage is stated rather than judging a deliberately short
+    week against a full one, and incomplete nutrition is reported instead of
+    being counted as zero.
+  - **Shopping list**: aggregates across meals, subtracts pantry stock, rounds
+    up to whole packs, sorts by aisle walk order, and records every
+    contributing meal per line. Degrades rather than fails — an unmapped
+    ingredient groups at the end, an unconvertible quantity is flagged on its
+    line. Plain-text export for WhatsApp.
+  - Unit conversion across g, kg, ml, l and piece, with `density_g_per_ml`
+    and `grams_per_piece` as explicit bridges. Volume never silently becomes
+    weight at 1:1.
+  - `npm run seed:meals` loads two hand-edited CSVs (aisle order, ingredients
+    with per-100 g nutrition); idempotent, so re-running after an edit updates
+    rather than duplicates. The PWA, whose database lives in the browser out of
+    reach of a Node script, loads the same two files through
+    **Meals → Library → Ingredient data**.
+  - `npm run test:meals` (305 assertions on both engines, including migration
+    parity against a frozen v1 schema) and `npm run verify:meals-ui` (screens
+    driven in a real browser), both wired into `npm run verify`.
+
+- **Shop mode (Phase 2)** — schema version 3. A full-bleed in-store screen with
+  no navigation chrome: pinned section headers, one large row per item, tap
+  anywhere on the row to check it off, meal attribution as chips underneath,
+  and a substitution note per line. Works with no network and survives a
+  reload, which is the phase's acceptance criterion and is tested by putting
+  the browser genuinely offline before a single item is checked.
+  - Starting a trip **freezes** the list: pack size and section order are
+    copied onto the row, so re-importing the seed CSVs mid-week cannot move
+    quantities or reorder aisles while someone is standing in the shop.
+  - Recomputing a list mid-trip preserves check-off state and substitution
+    notes, keyed by ingredient — editing the plan must not empty the basket.
+  - **Two-phone conflicts: last-write-wins with attribution.** A lock is not
+    enforceable here — the phones have no live channel and there is no network
+    in the store — so every check-off is stamped with device and time and the
+    header names who last touched the list. Recorded in the spec.
+  - WhatsApp export from the frozen list, with checked lines struck through.
+
+### Fixed
+- `migrate()` never advanced its version counter, so the first migration case
+  added to it would have looped forever. Found while adding one.
+- Meal items reported the ingredient's id as their own, because the join
+  selected both `mp_meal_item.*` and `items.id` and the second won. Editing or
+  removing an item addressed the wrong row. Found by the browser pass.
+
 ## 1.1.0 — 2026-07-14
 
 ### Added

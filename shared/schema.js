@@ -3,8 +3,11 @@
 
 import { SCHEMA_VERSION, DEFAULT_CATEGORIES, DEFAULT_UNIT_WORDS } from './constants.js';
 import { normalize } from './normalize.js';
+import {
+  MP_SCHEMA_SQL, MP_MIGRATION_UP, ITEM_NUTRITION_COLUMNS, LIST_ITEM_V3_COLUMNS,
+} from './meals/schema-mp.js';
 
-export const SCHEMA_SQL = `
+const RESTOCK_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT
@@ -21,7 +24,18 @@ CREATE TABLE IF NOT EXISTS items (
   stock REAL,
   snoozed_until TEXT,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  -- Meals module (schema v2). Nutrition is per 100 g; density_g_per_ml and
+  -- grams_per_piece convert volume and count to mass. Must stay last and in
+  -- this order to match what ALTER TABLE produces on the migration path.
+  kcal_100g REAL,
+  protein_100g REAL,
+  carb_100g REAL,
+  fat_100g REAL,
+  fibre_100g REAL,
+  density_g_per_ml REAL,
+  grams_per_piece REAL,
+  nutrition_source TEXT
 );
 
 CREATE TABLE IF NOT EXISTS item_aliases (
@@ -101,6 +115,12 @@ CREATE TABLE IF NOT EXISTS peers (
 );
 `;
 
+// Restock's tables plus the Meals module's. Split so it stays obvious which
+// half is which, and so disabling the module is one line here.
+export const SCHEMA_SQL = RESTOCK_SCHEMA_SQL + MP_SCHEMA_SQL;
+
+export { ITEM_NUTRITION_COLUMNS };
+
 export const SEED_STORES = [
   { name: 'Bio-Planet', aliases: ['Bioplanet'] },
   { name: 'Colruyt', aliases: [] },
@@ -151,17 +171,45 @@ export function initDb(db, nowIso = new Date().toISOString()) {
   }
 }
 
-// Migration path for future schema upgrades: add a case per version bump.
+// Migration path for schema upgrades: one case per version bump, and each
+// case MUST advance v or this loops forever. Whatever a case does has to leave
+// the database identical to what SCHEMA_SQL builds from scratch at the same
+// version — scripts/test-meals.mjs compares the two paths column by column.
+// SQLite has no ADD COLUMN IF NOT EXISTS. A migration that creates its tables
+// from the CURRENT schema will already have later columns, while a database
+// upgrading from the version in between will not, so the check has to be made
+// at runtime rather than assumed either way.
+function addColumnIfMissing(db, table, name, type) {
+  const existing = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (existing.some((c) => c.name === name)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+}
+
 export function migrate(db, fromVersion) {
   const run = db.transaction(() => {
     let v = fromVersion;
     while (v < SCHEMA_VERSION) {
       switch (v) {
-        // case 1: db.exec('ALTER TABLE ...'); break;
+        case 1:
+          // 1 -> 2: Meals module. Adds nutrition columns to items and creates
+          // the mp_ tables. Additive only; nothing existing is restructured.
+          db.exec(MP_MIGRATION_UP);
+          v = 2;
+          break;
+        case 2:
+          // 2 -> 3: shop mode. Freezes pack size and section order onto the
+          // saved list, and records who checked a line and when.
+          for (const [name, type] of LIST_ITEM_V3_COLUMNS) {
+            addColumnIfMissing(db, 'mp_list_item', name, type);
+          }
+          v = 3;
+          break;
         default:
           throw new Error(`No migration path from schema version ${v}`);
       }
     }
+    db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)')
+      .run('schema_version', String(SCHEMA_VERSION));
     db.pragma(`user_version = ${SCHEMA_VERSION}`);
   });
   run();

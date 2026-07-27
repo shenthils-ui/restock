@@ -1,6 +1,8 @@
 // Single constants file, referenced everywhere. Do not duplicate these values.
 
-export const SCHEMA_VERSION = 1;
+// 2: Meals module (mp_ tables + nutrition columns on items)
+// 3: shop mode (frozen pack/section + check-off attribution on mp_list_item)
+export const SCHEMA_VERSION = 3;
 export const BACKUP_FORMAT_VERSION = 1;
 export const BUNDLE_VERSION = 1;
 export const PURCHASES_EXPORT_VERSION = 1;

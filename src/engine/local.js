@@ -101,6 +101,10 @@ async function init() {
 const READ_ONLY = new Set([
   'boot', 'listScreen', 'searchItems', 'previewImport', 'dueItems',
   'catalog', 'getItem', 'history', 'getSettings', 'exportBackup', 'exportPurchases',
+  // Meals module. planScreen computes the macro panel and the shopping list on
+  // every read but writes nothing — the list is only persisted by
+  // saveShoppingList, which is deliberately absent from this set.
+  'mealsLibrary', 'getMeal', 'profiles', 'plans', 'planScreen', 'shopScreen',
 ]);
 
 export async function rpc(method, args = {}) {

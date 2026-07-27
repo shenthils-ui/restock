@@ -92,6 +92,50 @@ other phone.
 - **History & backfill:** every purchase with price and store; "Add past
   purchase" enters old receipts so predictions warm up faster.
 
+## Meals (module)
+
+Weekly meal planning that produces a shopping list ordered to match the walk
+through your shop. Spec: [meal-planner-plan.md](meal-planner-plan.md).
+
+A week is a **pool of meals**, not a calendar — there is no day assignment
+anywhere, and the system will not help you fill 21 slots. Each meal is 4 to 7
+ingredients with a vegetable, a protein, a grain and a flavour base. No steps,
+no photos, no timers.
+
+- **Library** — build meals from catalogue ingredients, tagged by role.
+- **Profiles** — per-person daily targets (kcal, protein, carbs, fat, fibre)
+  and exclude / avoid / prefer rules.
+- **Plan** — assemble the week, set servings per meal, and read the macro
+  panel: pass or fail against every target, with the tolerance shown and
+  coverage stated so a deliberately short week doesn't read as five failures.
+- **Shopping list** — aggregates across meals, subtracts what's in the pantry,
+  rounds up to whole packs, sorts by aisle, and labels every line with the
+  meals that put it there so you can cut or swap it in the shop.
+- **Shop** — tap *Start shopping* and the list freezes: pack sizes and aisle
+  order are copied onto it, so nothing shifts while you're standing in the
+  shop. The in-store screen is nothing but the list — pinned aisle headers,
+  one big row per item, tap anywhere on a row to check it off, meal chips
+  underneath, and a note per line for when you substitute something. It works
+  with no signal and survives a reload. Both phones can check things off; the
+  last write wins and the header says whose it was.
+
+Nutrition is always computed from the ingredient table, never typed into a
+screen. Anything that can't be computed is reported as unknown rather than
+counted as zero.
+
+Before first use, fill in the two seed files described in
+[seed/README.md](seed/README.md) — the aisle order for your shop, and the 60
+to 100 ingredients you actually buy with their per-100 g nutrition — then:
+
+```bash
+npm run seed:meals      # loads seed/sections.csv and seed/ingredients.csv
+```
+
+Re-run it any time you edit those files; it updates in place rather than
+duplicating. On the **phone build** the database lives in the browser where
+that script can't reach it — load the same two files from **Meals → Library →
+Ingredient data**.
+
 ## Backups (moving all data between devices)
 
 **Settings → Backup → Export backup** downloads one JSON file with
@@ -112,8 +156,12 @@ npm start               # Express + better-sqlite3 on :8787
 npm run verify          # everything below
 npm run lint            # ESLint
 npm run test:shared     # data-layer tests on BOTH engines (better-sqlite3 + sql.js)
+npm run test:meals      # Meals module: units, macros, list generation, migration
 npm run verify:server   # server build end-to-end (RPC + real browser)
 npm run verify:standalone # PWA under a simulated GitHub Pages subpath (Playwright)
+npm run verify:meals-ui # Meals screens driven in a real browser
+npm run verify:shop     # shop mode worked through with the browser offline
+npm run seed:meals      # load the Meals seed CSVs into the server database
 npm run screenshots     # regenerate the User Guide screenshots
 ```
 

@@ -1,0 +1,4 @@
+name,category,default_unit,kcal_100g,protein_100g,carb_100g,fat_100g,fibre_100g,density_g_per_ml,grams_per_piece,nutrition_source,store,section,pack_size,pack_unit,price_cents
+Carrot,Vegetables,g,41,0.9,9.6,0.2,2.8,,,pack,Bio-Planet,Fruit & vegetables,500,g,149
+Tofu,Protein,g,144,15.8,1.9,8.7,2.3,,,pack,Bio-Planet,Refrigerated,200,g,229
+Olive oil,Grains & staples,ml,884,0,0,100,0,0.91,,pack,Bio-Planet,Dry goods,500,ml,699
