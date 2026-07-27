@@ -5,7 +5,8 @@
 //   npm run seed:meals -- --db path/to/restock.db
 //
 // The standalone PWA keeps its database in the browser, out of reach of a
-// Node script; Settings there imports the same two files.
+// Node script. Load the same two files there through Meals -> Library ->
+// Ingredient data, which runs this exact loader.
 
 import Database from 'better-sqlite3';
 import fs from 'node:fs';

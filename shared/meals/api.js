@@ -30,9 +30,14 @@ export function createMealsApi(db, { now, getMeta, setMeta }) {
     return db.prepare(`SELECT ${INGREDIENT_COLUMNS} FROM items i ORDER BY i.canonical_name`).all();
   }
 
+  // mi.id is aliased because INGREDIENT_COLUMNS selects i.id: with `mi.*` both
+  // land on `id` and the ingredient's wins, so every row would carry the wrong
+  // identity and edits would address the wrong item. r.id stays the INGREDIENT
+  // id, which is what the macro code reads.
   function mealItemRows(mealId) {
     return db.prepare(
-      `SELECT mi.*, ${INGREDIENT_COLUMNS}
+      `SELECT mi.id AS meal_item_id, mi.meal_id, mi.ingredient_id, mi.qty, mi.unit, mi.role,
+              ${INGREDIENT_COLUMNS}
        FROM mp_meal_item mi JOIN items i ON i.id = mi.ingredient_id
        WHERE mi.meal_id = ? ORDER BY mi.id`
     ).all(mealId);
@@ -45,7 +50,7 @@ export function createMealsApi(db, { now, getMeta, setMeta }) {
     if (!meal) return null;
     const rows = mealItemRows(mealId);
     const items = rows.map((r) => ({
-      id: r.id,
+      id: r.meal_item_id,
       ingredientId: r.ingredient_id,
       name: r.canonical_name,
       qty: r.qty,

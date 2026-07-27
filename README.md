@@ -125,7 +125,9 @@ npm run seed:meals      # loads seed/sections.csv and seed/ingredients.csv
 ```
 
 Re-run it any time you edit those files; it updates in place rather than
-duplicating.
+duplicating. On the **phone build** the database lives in the browser where
+that script can't reach it — load the same two files from **Meals → Library →
+Ingredient data**.
 
 ## Backups (moving all data between devices)
 

@@ -673,6 +673,37 @@ async function runEngineSuite(engine) {
   close(withThree.macros.protein, 34.3, 'protein total matches the hand calculation');
   close(withThree.perServing.protein, 34.3 / 4, 'per serving is the total over base servings');
 
+  // The ids a caller gets back must address meal items, not the ingredients
+  // they point at. Both tables have an `id`, and a join that lets one shadow
+  // the other silently edits the wrong row.
+  const oilItem = withThree.items.find((i) => i.name === 'Olive oil');
+  assert(oilItem.id !== oilItem.ingredientId,
+         'a meal item id is its own id, not the ingredient it points at');
+
+  const edited = api.updateMealItem({ itemId: oilItem.id, qty: 40, unit: 'ml', role: 'other' });
+  eq(edited.items.find((i) => i.name === 'Olive oil').qty, 40, 'an item quantity can be edited');
+  eq(edited.items.find((i) => i.name === 'Olive oil').role, 'other', 'and its role');
+  eq(edited.items.length, 3, 'editing changes no other row');
+  close(edited.macros.kcal, 288 + 123 + 321.776, 'editing the quantity recomputes the macros');
+  api.updateMealItem({ itemId: oilItem.id, qty: 20, unit: 'ml', role: 'flavour' });
+  throws(() => api.updateMealItem({ itemId: oilItem.id, role: 'garnish' }), 'an unknown role is refused');
+
+  const trimmed = api.removeMealItem({ itemId: oilItem.id });
+  eq(trimmed.items.length, 2, 'an item can be removed');
+  assert(!trimmed.items.some((i) => i.name === 'Olive oil'), 'and it is the one that was asked for');
+  assert(trimmed.items.some((i) => i.name === 'Carrot'), 'the others survive');
+  api.addMealItem({ mealId: meal.id, ingredientId: oilId, qty: 20, unit: 'ml', role: 'flavour' });
+
+  throws(() => api.updateMealItem({ itemId: 999999, qty: 1 }), 'editing a missing item is an error');
+  throws(() => api.removeMealItem({ itemId: 999999 }), 'removing a missing item is an error');
+
+  // Renaming and re-serving, which the library screen needs.
+  const renamed = api.updateMeal({ mealId: meal.id, name: 'Bowl v2', baseServings: 2 });
+  eq(renamed.name, 'Bowl v2', 'a meal can be renamed');
+  eq(renamed.base_servings, 2, 'and its base servings changed');
+  close(renamed.perServing.protein, 34.3 / 2, 'which changes the per-serving figures');
+  api.updateMeal({ mealId: meal.id, name: 'Carrot & tofu bowl', baseServings: 4 });
+
   throws(() => api.addMealItem({ mealId: meal.id, ingredientId: carrotId, qty: 1, unit: 'cup' }),
          'an unconvertible unit is refused at the door');
   throws(() => api.createMeal({ name: 'x', slot: 'brunch' }), 'an unknown slot is refused');

@@ -31,7 +31,9 @@ All notable changes to Restock. Format loosely follows
     weight at 1:1.
   - `npm run seed:meals` loads two hand-edited CSVs (aisle order, ingredients
     with per-100 g nutrition); idempotent, so re-running after an edit updates
-    rather than duplicates.
+    rather than duplicates. The PWA, whose database lives in the browser out of
+    reach of a Node script, loads the same two files through
+    **Meals → Library → Ingredient data**.
   - `npm run test:meals` (305 assertions on both engines, including migration
     parity against a frozen v1 schema) and `npm run verify:meals-ui` (screens
     driven in a real browser), both wired into `npm run verify`.
@@ -39,6 +41,9 @@ All notable changes to Restock. Format loosely follows
 ### Fixed
 - `migrate()` never advanced its version counter, so the first migration case
   added to it would have looped forever. Found while adding one.
+- Meal items reported the ingredient's id as their own, because the join
+  selected both `mp_meal_item.*` and `items.id` and the second won. Editing or
+  removing an item addressed the wrong row. Found by the browser pass.
 
 ## 1.1.0 — 2026-07-14
 

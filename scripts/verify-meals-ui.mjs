@@ -99,6 +99,43 @@ await addItem('Olive oil', 20, 'ml', 'flavour');
 const rowCount = await page.locator('[data-testid="meal-item-row"]').count();
 check(rowCount === 4, `meal has four ingredients (${rowCount})`);
 
+// ---- editing an item in place ----
+await page.locator('[data-testid="meal-item-edit-qty"]').first().fill('350');
+await page.locator('[data-testid="meal-item-edit-qty"]').first().blur();
+await waitFor(async () =>
+  (await page.locator('[data-testid="meal-card"]').first().innerText()).includes('350 g'));
+check(true, 'an item quantity can be corrected without deleting the row');
+
+await page.locator('[data-testid="meal-item-edit-role"]').first().selectOption('other');
+await waitFor(async () =>
+  (await page.locator('[data-testid="meal-card"]').first().innerText()).includes('no veg'));
+check(true, 'changing a role is reflected in the missing-role warning');
+await page.locator('[data-testid="meal-item-edit-role"]').first().selectOption('veg');
+await waitFor(async () =>
+  !(await page.locator('[data-testid="meal-card"]').first().innerText()).includes('no veg'));
+
+// ---- renaming and re-serving a meal ----
+await page.click('[data-testid="meal-edit"]');
+await waitFor(async () => await page.locator('[data-testid="meal-edit-name"]').count());
+await page.fill('[data-testid="meal-edit-name"]', 'Tofu rice bowl v2');
+await page.fill('[data-testid="meal-edit-servings"]', '2');
+await page.click('[data-testid="meal-edit-save"]');
+await waitFor(async () =>
+  (await page.locator('[data-testid="meal-card"]').first().innerText()).includes('Tofu rice bowl v2'));
+check(true, 'a meal can be renamed');
+check((await page.locator('[data-testid="meal-card"]').first().innerText()).includes('serves 2'),
+      'and its base servings changed');
+
+// Put base servings back to 4, both to prove the edit round-trips and to give
+// the plan below a round number to scale from.
+await page.click('[data-testid="meal-edit"]');
+await waitFor(async () => await page.locator('[data-testid="meal-edit-servings"]').count());
+await page.fill('[data-testid="meal-edit-servings"]', '4');
+await page.click('[data-testid="meal-edit-save"]');
+await waitFor(async () =>
+  (await page.locator('[data-testid="meal-card"]').first().innerText()).includes('serves 4'));
+check(true, 'the base servings edit round-trips');
+
 const cardText = await page.locator('[data-testid="meal-card"]').first().innerText();
 check(!/no veg|no protein|no grain|no flavour/.test(cardText),
       'all four required roles are filled, so no role warning');
@@ -124,7 +161,7 @@ await page.click('[data-testid="plan-create"]');
 await waitFor(async () => await page.locator('[data-testid="plan-add-meal"]').count());
 check(true, 'a week can be started');
 
-await page.selectOption('[data-testid="plan-add-meal"]', { label: 'dinner — Tofu rice bowl' });
+await page.selectOption('[data-testid="plan-add-meal"]', { label: 'dinner — Tofu rice bowl v2' });
 await page.click('[data-testid="plan-add-confirm"]');
 await waitFor(async () => await page.locator('[data-testid="plan-slot"]').count());
 check(true, 'a meal from the library lands in the week');
@@ -154,7 +191,7 @@ check(await page.locator('[data-testid="target-row"]').count() === 5,
 check(await page.locator('[data-testid="shopping-list"]').count() === 1, 'the shopping list renders');
 const lines = await page.locator('[data-testid="list-line"]').allTextContents();
 check(lines.length === 4, `four lines on the list (${lines.length})`);
-check(lines.every((l) => /Tofu rice bowl/.test(l)),
+check(lines.every((l) => /Tofu rice bowl v2/.test(l)),
       'every line names the meal that put it there');
 
 // Nothing is mapped to a store product here, so everything is Unmapped and
@@ -164,18 +201,81 @@ const listText = await page.locator('[data-testid="shopping-list"]').innerText()
 check(/unmapped/i.test(listText), 'unmapped ingredients are grouped rather than dropped');
 
 // ---- servings drive quantities ----
+// Carrot is 350 g for a meal of 4, so cooking it for 8 needs 700 g.
 await page.fill('[data-testid="slot-servings"]', '8');
 await page.locator('[data-testid="slot-servings"]').blur();
 await waitFor(async () =>
-  (await page.locator('[data-testid="shopping-list"]').innerText()).includes('600 g'));
-check(true, 'doubling the servings doubles the quantities (300 g carrot becomes 600 g)');
+  (await page.locator('[data-testid="shopping-list"]').innerText()).includes('700 g'));
+check(true, 'doubling the servings doubles the quantities (350 g carrot becomes 700 g)');
 
 // ---- survives a reload ----
 await page.reload({ waitUntil: 'networkidle' });
 await page.goto(BASE + 'meals', { waitUntil: 'networkidle' });
 await waitFor(async () => await page.locator('[data-testid="plan-slot"]').count());
 const afterReload = await page.locator('[data-testid="shopping-list"]').innerText();
-check(/600 g/.test(afterReload), 'the plan and its list survive a reload');
+check(/700 g/.test(afterReload), 'the plan and its list survive a reload');
+
+// ---- seed import: the only route into the phone build's database ----
+// Everything above ran on unmapped ingredients with no nutrition. Loading the
+// CSVs is what turns that into a real list, so the same plan is re-checked
+// afterwards to prove the data actually flows through.
+await page.click('[data-testid="meals-subnav"] >> text=Library');
+await waitFor(async () => await page.locator('[data-testid="seed-import"]').count());
+await page.click('[data-testid="seed-import"] >> text=Ingredient data');
+await waitFor(async () => await page.locator('[data-testid="seed-import-run"]').count());
+
+await page.setInputFiles('[data-testid="seed-sections-file"]', {
+  name: 'sections.csv',
+  mimeType: 'text/csv',
+  buffer: Buffer.from([
+    'store,section,sort_order',
+    'Bio-Planet,Fruit & vegetables,10',
+    'Bio-Planet,Refrigerated,20',
+    'Bio-Planet,Dry goods,30',
+  ].join('\n')),
+});
+await page.setInputFiles('[data-testid="seed-ingredients-file"]', {
+  name: 'ingredients.csv',
+  mimeType: 'text/csv',
+  buffer: Buffer.from([
+    'name,category,default_unit,kcal_100g,protein_100g,carb_100g,fat_100g,fibre_100g,density_g_per_ml,grams_per_piece,nutrition_source,store,section,pack_size,pack_unit,price_cents',
+    'Carrot,Vegetables,g,41,0.9,9.6,0.2,2.8,,,pack,Bio-Planet,Fruit & vegetables,500,g,149',
+    'Tofu,Protein,g,144,15.8,1.9,8.7,2.3,,,pack,Bio-Planet,Refrigerated,200,g,229',
+    'Rice,Grains & staples,g,356,7.5,78,0.9,1.4,,,pack,Bio-Planet,Dry goods,1,kg,249',
+    'Olive oil,Grains & staples,ml,884,0,0,100,0,0.91,,pack,Bio-Planet,Dry goods,500,ml,699',
+  ].join('\n')),
+});
+await page.click('[data-testid="seed-import-run"]');
+await waitFor(async () => await page.locator('[data-testid="seed-import-result"]').count());
+const seedResult = await page.locator('[data-testid="seed-import-result"]').innerText();
+check(/Sections: 3 added/.test(seedResult), 'sections import in the browser, with no Node script');
+check(/Pack mappings: 4/.test(seedResult), 'four pack mappings imported');
+check(await page.locator('[data-testid="seed-import-error"]').count() === 0, 'a good import reports no error');
+
+// A malformed file must name the line rather than fail silently.
+await page.setInputFiles('[data-testid="seed-sections-file"]', {
+  name: 'sections.csv',
+  mimeType: 'text/csv',
+  buffer: Buffer.from('store,section,sort_order\nBio-Planet,Broken\n'),
+});
+await page.click('[data-testid="seed-import-run"]');
+await waitFor(async () => await page.locator('[data-testid="seed-import-error"]').count());
+const seedError = await page.locator('[data-testid="seed-import-error"]').innerText();
+check(/line 2/.test(seedError), `a malformed CSV names the offending line: "${seedError.trim()}"`);
+
+// ---- the same plan, now that the data is real ----
+await page.click('[data-testid="meals-subnav"] >> text=Plan');
+await waitFor(async () => await page.locator('[data-testid="plan-slot"]').count());
+
+check(await page.locator('[data-testid="macro-incomplete"]').count() === 0,
+      'with nutrition loaded, the macro panel is no longer incomplete');
+
+const seededList = await page.locator('[data-testid="shopping-list"]').innerText();
+check(!/unmapped/i.test(seededList), 'with packs mapped, nothing is left unmapped');
+check(/fruit & vegetables/i.test(seededList) && /dry goods/i.test(seededList),
+      'lines are grouped under the imported aisle names');
+// 700 g of carrot in 500 g packs is 2 packs.
+check(/2 × 500 g/.test(seededList), '700 g of carrot rounds up to two 500 g packs');
 
 // ---- removing a slot empties the list ----
 await page.click('[data-testid="slot-remove"]');
