@@ -28,9 +28,12 @@ cleanly into the other.
 
 ## Running on Windows (server build)
 
-1. **Install Node.js** (once): download the LTS version from
+1. **Install Node.js 22 or newer** (once): download the LTS version from
    [nodejs.org](https://nodejs.org/) and run the installer with default
-   settings.
+   settings. Older versions have no prebuilt `better-sqlite3` binary and would
+   try to compile it, which needs a full Visual Studio C++ toolchain. If you
+   manage versions with nvm for Windows, open Command Prompt **as
+   Administrator** and run `nvm install 22` then `nvm use 22`.
 2. **Double-click `start.bat`.** On first run it installs dependencies and
    builds the app (a few minutes); afterwards it starts instantly. Your
    browser opens `http://localhost:8787`, and the window prints an address

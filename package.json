@@ -4,6 +4,9 @@
   "version": "1.1.0",
   "type": "module",
   "description": "Local-first household grocery app: server build for the laptop, standalone PWA build for phones.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "vite",
     "dev:standalone": "vite --mode standalone",

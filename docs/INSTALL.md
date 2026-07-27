@@ -13,9 +13,13 @@ fits (or both — they share the same data format, moved via backup files):
 - **Phones:** Android with Chrome (any recent version). iOS is not a v1
   target (the app loads in Safari but the share-target integration is
   Android-only).
-- **Laptop/server:** Node.js **18 or newer** (22 LTS recommended), ~300 MB
-  disk for dependencies. Windows, macOS and Linux all work; `start.bat` is
-  Windows-specific, other platforms use `npm start`.
+- **Laptop/server:** Node.js **22 or newer**, ~300 MB disk for dependencies.
+  Windows, macOS and Linux all work; `start.bat` is Windows-specific, other
+  platforms use `npm start`. The floor is 22 because `better-sqlite3` ships no
+  prebuilt binary below it, and without one npm compiles it from source, which
+  needs a full Visual Studio C++ toolchain on Windows. `npm install` now stops
+  with a one-line version error rather than letting you find that out from
+  node-gyp.
 - **Build machine / CI:** the same Node.js requirement. No other tools.
 
 ## A. Standalone PWA via GitHub Pages (the normal way)
@@ -67,7 +71,8 @@ For development setups, see the [Developer Guide](DEVELOPER.md).
 | Symptom | Cause / fix |
 |---|---|
 | `start.bat` says Node.js is not installed | Install Node.js LTS, then run `start.bat` again. If you just installed it, close and reopen the window (PATH refresh). |
-| `npm install` fails on `better-sqlite3` | It ships prebuilt binaries for LTS Node versions. Use Node 20/22 LTS rather than an odd-numbered or brand-new release. |
+| `npm install` fails on `better-sqlite3` with a long `node-gyp` / "could not find Visual Studio" error | Your Node is too old: there is no prebuilt binary for it, so npm tried to compile from source. Install Node 22 or newer (`nvm install 22 && nvm use 22` in an Administrator prompt), delete `node_modules`, and run again. You do **not** need Visual Studio. |
+| `npm install` fails with `EPERM ... rmdir node_modules\...` | Something is holding those files open — usually antivirus or a running `node.exe`. Close Restock, delete the `node_modules` folder, run again. |
 | Phone can't reach the laptop URL | Both devices must be on the same Wi-Fi; allow Node through the Windows firewall prompt on first start. |
 | Pages deploy is green but URL 404s | The Pages **Source** setting must be "GitHub Actions" (not "Deploy from a branch"). |
 | Installed PWA shows an old version | Open it once while online; the service worker downloads the update and applies it on the next launch. |
