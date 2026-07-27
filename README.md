@@ -111,6 +111,13 @@ no photos, no timers.
 - **Shopping list** — aggregates across meals, subtracts what's in the pantry,
   rounds up to whole packs, sorts by aisle, and labels every line with the
   meals that put it there so you can cut or swap it in the shop.
+- **Shop** — tap *Start shopping* and the list freezes: pack sizes and aisle
+  order are copied onto it, so nothing shifts while you're standing in the
+  shop. The in-store screen is nothing but the list — pinned aisle headers,
+  one big row per item, tap anywhere on a row to check it off, meal chips
+  underneath, and a note per line for when you substitute something. It works
+  with no signal and survives a reload. Both phones can check things off; the
+  last write wins and the header says whose it was.
 
 Nutrition is always computed from the ingredient table, never typed into a
 screen. Anything that can't be computed is reported as unknown rather than
@@ -153,6 +160,7 @@ npm run test:meals      # Meals module: units, macros, list generation, migratio
 npm run verify:server   # server build end-to-end (RPC + real browser)
 npm run verify:standalone # PWA under a simulated GitHub Pages subpath (Playwright)
 npm run verify:meals-ui # Meals screens driven in a real browser
+npm run verify:shop     # shop mode worked through with the browser offline
 npm run seed:meals      # load the Meals seed CSVs into the server database
 npm run screenshots     # regenerate the User Guide screenshots
 ```

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { rpc } from '../rpc.js';
 import { humanQty } from '../../shared/meals/units.js';
 import { shareText } from '../helpers.js';
@@ -100,7 +101,7 @@ function MacroPanel({ macros, labels, units }) {
   );
 }
 
-function ShoppingList({ list, listText }) {
+function ShoppingList({ list, listText, planId, onShop }) {
   const [shared, setShared] = useState(null);
   const toBuy = list.lines.filter((l) => !l.covered);
   const covered = list.lines.filter((l) => l.covered);
@@ -117,6 +118,21 @@ function ShoppingList({ list, listText }) {
           {shared === 'copied' ? 'Copied' : shared === 'shared' ? 'Shared' : 'Share'}
         </button>
       </div>
+
+      {toBuy.length > 0 && (
+        <button
+          className="w-full bg-emerald-600 text-white rounded-xl px-4 py-3 font-semibold active:bg-emerald-700 mb-2"
+          data-testid="start-shopping"
+          onClick={async () => {
+            // Freezes the list before handing over to the in-store view, so
+            // nothing recomputes once shopping has started.
+            await rpc('startShopping', { planId });
+            onShop();
+          }}
+        >
+          Start shopping ({toBuy.length} {toBuy.length === 1 ? 'item' : 'items'})
+        </button>
+      )}
 
       {!toBuy.length && <p className="text-sm text-slate-500 py-2">Nothing to buy yet.</p>}
 
@@ -187,6 +203,7 @@ export default function MealsPlanScreen() {
   const [planId, setPlanId] = useState(null);
   const [addingMeal, setAddingMeal] = useState('');
   const [error, setError] = useState(null);
+  const navigate = useNavigate();
 
   const refresh = useCallback(async (id) => {
     const next = await rpc('planScreen', { planId: id ?? planId });
@@ -317,7 +334,12 @@ export default function MealsPlanScreen() {
       </div>
 
       <MacroPanel macros={data.macros} labels={data.macroLabels} units={data.macroUnits} />
-      <ShoppingList list={data.list} listText={data.listText} />
+      <ShoppingList
+        list={data.list}
+        listText={data.listText}
+        planId={data.plan.id}
+        onShop={() => navigate(`/shop/${data.plan.id}`)}
+      />
     </div>
   );
 }

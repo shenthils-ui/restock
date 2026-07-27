@@ -14,11 +14,12 @@
     "test:shared": "node scripts/test-shared.mjs",
     "verify:server": "node scripts/verify-server.mjs",
     "verify:standalone": "node scripts/verify-standalone.mjs",
-    "verify": "npm run lint && npm run test:shared && npm run test:meals && npm run build && npm run build:standalone && npm run verify:server && npm run verify:standalone && npm run verify:meals-ui",
+    "verify": "npm run lint && npm run test:shared && npm run test:meals && npm run build && npm run build:standalone && npm run verify:server && npm run verify:standalone && npm run verify:meals-ui && npm run verify:shop",
     "screenshots": "node scripts/make-screenshots.mjs",
     "seed:meals": "node scripts/seed-meals.mjs",
     "test:meals": "node scripts/test-meals.mjs",
-    "verify:meals-ui": "node scripts/verify-meals-ui.mjs"
+    "verify:meals-ui": "node scripts/verify-meals-ui.mjs",
+    "verify:shop": "node scripts/verify-shop-mode.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",

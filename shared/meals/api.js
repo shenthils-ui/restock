@@ -7,10 +7,50 @@ import { generateShoppingList, shoppingListToText } from './shopping-list.js';
 import { mealMacros, planMacroPanel } from './macros.js';
 import { seedMeals } from './seed.js';
 import { canonicalUnit, isCanonicalUnit, CANONICAL_UNITS } from './units.js';
+import { humanQty } from './units.js';
 import {
   SLOTS, ROLES, REQUIRED_ROLES, ITEMS_PER_MEAL,
   DEFAULT_MEALS_PER_DAY, META_MEALS_PER_DAY, MACRO_LABELS, MACRO_UNITS, MACRO_KEYS,
+  UNMAPPED_SECTION_NAME, UNMAPPED_SORT_ORDER,
 } from './constants.js';
+
+// How a quantity reads on a shelf: "2 × 500 g" when it is sold in packs, the
+// bare amount when it is not.
+function shopQtyText(line) {
+  return line.buyPacks > 0 && line.packSize
+    ? `${line.buyPacks} × ${humanQty(line.packSize, line.packUnit)}`
+    : humanQty(line.buyQty, line.buyUnit);
+}
+
+function groupShopLines(lines) {
+  const out = [];
+  for (const line of lines) {
+    let group = out[out.length - 1];
+    if (!group || group.sectionName !== line.sectionName) {
+      group = { sectionName: line.sectionName, lines: [] };
+      out.push(group);
+    }
+    group.lines.push(line);
+  }
+  return out;
+}
+
+// WhatsApp export from the frozen list (N3). Checked lines are struck through
+// with a tilde, which is what WhatsApp renders as strikethrough.
+function shopListToText(lines, weekOf) {
+  const out = [`Shopping list — week of ${weekOf}`, ''];
+  let section = null;
+  for (const line of lines) {
+    if (line.sectionName !== section) {
+      section = line.sectionName;
+      out.push(`*${section}*`);
+    }
+    const body = `${line.name} — ${shopQtyText(line)}`;
+    out.push(line.checked ? `- ~${body}~` : `- ${body}`);
+    if (line.note) out.push(`    (${line.note})`);
+  }
+  return out.join('\n');
+}
 
 // Columns of `items` the module reads. Selected explicitly so a change to
 // Restock's table cannot silently alter what nutrition is computed from.
@@ -141,7 +181,7 @@ export function createMealsApi(db, { now, getMeta, setMeta }) {
     });
   }
 
-  return {
+  const mealsApi = {
     // ---------- library ----------
     mealsLibrary({ includeArchived = false } = {}) {
       const meals = db.prepare(
@@ -388,11 +428,21 @@ export function createMealsApi(db, { now, getMeta, setMeta }) {
       return { ok: true };
     },
 
-    // Recomputes and stores the list. Reading the plan screen already computes
-    // it on the fly; this is what freezes it for shopping (Phase 2).
+    // Recomputes and stores the list. Reading the plan screen computes it on
+    // the fly; this is what freezes it for shopping, copying in the pack size
+    // and section order so nothing shifts once someone is in the aisle.
+    //
+    // Check-off state is preserved across a recompute, keyed by ingredient: a
+    // plan edited mid-trip must not silently un-check the basket.
     saveShoppingList({ planId }) {
       const { lines } = buildList(planId);
       const run = db.transaction(() => {
+        const previous = new Map(
+          db.prepare(
+            `SELECT ingredient_id, checked, checked_at, checked_by, substituted_note
+             FROM mp_list_item WHERE plan_id = ?`
+          ).all(planId).map((r) => [r.ingredient_id, r])
+        );
         // Sources are deleted explicitly rather than left to ON DELETE
         // CASCADE: this runs on every recompute, and if foreign_keys is ever
         // off the orphans would accumulate silently on every save.
@@ -402,13 +452,18 @@ export function createMealsApi(db, { now, getMeta, setMeta }) {
         ).run(planId);
         db.prepare('DELETE FROM mp_list_item WHERE plan_id = ?').run(planId);
         for (const line of lines) {
+          const prev = previous.get(line.ingredientId);
           const res = db.prepare(
             `INSERT INTO mp_list_item
                (plan_id, ingredient_id, section_id, needed_qty, needed_unit,
-                pantry_qty, buy_packs, buy_qty, checked, substituted_note)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL)`
+                pantry_qty, buy_packs, buy_qty, checked, substituted_note,
+                pack_size, pack_unit, section_name, section_sort, checked_at, checked_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           ).run(planId, line.ingredientId, line.sectionId, line.neededQty, line.neededUnit,
-                line.pantryQty, line.buyPacks, line.buyQty);
+                line.pantryQty, line.buyPacks, line.buyQty,
+                prev ? prev.checked : 0, prev ? prev.substituted_note : null,
+                line.packSize, line.packUnit, line.sectionName, line.sortOrder,
+                prev ? prev.checked_at : null, prev ? prev.checked_by : null);
           for (const src of line.sources) {
             db.prepare(
               'INSERT INTO mp_list_item_source (list_item_id, meal_id, qty_contributed, unit) VALUES (?, ?, ?, ?)'
@@ -420,6 +475,102 @@ export function createMealsApi(db, { now, getMeta, setMeta }) {
       return { saved: lines.length };
     },
 
+    // ---------- shop mode ----------
+    // Freezes the list and moves the plan into shopping. Called again on a
+    // plan already shopping, it recomputes without losing check-off state.
+    startShopping({ planId }) {
+      const plan = db.prepare('SELECT * FROM mp_plan WHERE id = ?').get(planId);
+      if (!plan) throw new Error('Plan not found');
+      mealsApi.saveShoppingList({ planId });
+      db.prepare(`UPDATE mp_plan SET status = 'shopping' WHERE id = ?`).run(planId);
+      return mealsApi.shopScreen({ planId });
+    },
+
+    // The in-store view. Reads only the frozen mp_list_item rows — no
+    // recomputation, no dependency on the meal or product tables — so what is
+    // on screen cannot change under someone mid-aisle.
+    shopScreen({ planId }) {
+      const plan = db.prepare('SELECT * FROM mp_plan WHERE id = ?').get(planId);
+      if (!plan) throw new Error('Plan not found');
+      const rows = db.prepare(
+        `SELECT li.*, i.canonical_name AS name
+         FROM mp_list_item li JOIN items i ON i.id = li.ingredient_id
+         WHERE li.plan_id = ?
+         ORDER BY COALESCE(li.section_sort, ${UNMAPPED_SORT_ORDER}), li.section_name, i.canonical_name`
+      ).all(planId);
+
+      const sources = db.prepare(
+        `SELECT s.list_item_id, s.qty_contributed, s.unit, m.name AS meal_name, m.id AS meal_id
+         FROM mp_list_item_source s JOIN mp_meal m ON m.id = s.meal_id
+         WHERE s.list_item_id IN (SELECT id FROM mp_list_item WHERE plan_id = ?)
+         ORDER BY s.id`
+      ).all(planId);
+
+      const lines = rows
+        // A line the pantry already covers is not shopping. It stays in the
+        // database for the record but never reaches the aisle view.
+        .filter((r) => r.buy_qty > 0 || r.buy_packs > 0)
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          sectionName: r.section_name || UNMAPPED_SECTION_NAME,
+          buyPacks: r.buy_packs,
+          buyQty: r.buy_qty,
+          buyUnit: r.needed_unit,
+          packSize: r.pack_size,
+          packUnit: r.pack_unit,
+          checked: !!r.checked,
+          checkedAt: r.checked_at,
+          checkedBy: r.checked_by,
+          note: r.substituted_note,
+          sources: sources.filter((s) => s.list_item_id === r.id).map((s) => ({
+            mealId: s.meal_id, mealName: s.meal_name, qty: s.qty_contributed, unit: s.unit,
+          })),
+        }));
+
+      // Last write wins, so the list has to say whose it was — otherwise the
+      // losing write is invisible and the two phones quietly disagree.
+      const touched = rows
+        .filter((r) => r.checked_at)
+        .sort((a, b) => String(b.checked_at).localeCompare(String(a.checked_at)))[0];
+
+      return {
+        plan,
+        lines,
+        sections: groupShopLines(lines),
+        remaining: lines.filter((l) => !l.checked).length,
+        total: lines.length,
+        lastTouchedAt: touched ? touched.checked_at : null,
+        lastTouchedBy: touched ? touched.checked_by : null,
+        deviceName: getMeta('device_name'),
+        text: shopListToText(lines, plan.week_of),
+      };
+    },
+
+    checkListItem({ listItemId, checked = true }) {
+      const row = db.prepare('SELECT * FROM mp_list_item WHERE id = ?').get(listItemId);
+      if (!row) throw new Error('List item not found');
+      db.prepare(
+        'UPDATE mp_list_item SET checked = ?, checked_at = ?, checked_by = ? WHERE id = ?'
+      ).run(checked ? 1 : 0, now(), getMeta('device_name'), listItemId);
+      return mealsApi.shopScreen({ planId: row.plan_id });
+    },
+
+    setSubstitutionNote({ listItemId, note }) {
+      const row = db.prepare('SELECT * FROM mp_list_item WHERE id = ?').get(listItemId);
+      if (!row) throw new Error('List item not found');
+      const text = note === null || note === undefined ? null : String(note).trim() || null;
+      db.prepare('UPDATE mp_list_item SET substituted_note = ? WHERE id = ?').run(text, listItemId);
+      return mealsApi.shopScreen({ planId: row.plan_id });
+    },
+
+    finishShopping({ planId }) {
+      const plan = db.prepare('SELECT * FROM mp_plan WHERE id = ?').get(planId);
+      if (!plan) throw new Error('Plan not found');
+      db.prepare(`UPDATE mp_plan SET status = 'active' WHERE id = ?`).run(planId);
+      return db.prepare('SELECT * FROM mp_plan WHERE id = ?').get(planId);
+    },
+
     // ---------- seed ----------
     // Same loader the CLI script uses, exposed so the standalone PWA — whose
     // database lives in the browser — can import the same two files.
@@ -428,4 +579,6 @@ export function createMealsApi(db, { now, getMeta, setMeta }) {
       return seedMeals(db, { sectionsCsv, ingredientsCsv, now: now() });
     },
   };
+
+  return mealsApi;
 }

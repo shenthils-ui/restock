@@ -778,6 +778,71 @@ async function runEngineSuite(engine) {
   eq(db.prepare('SELECT COUNT(*) AS n FROM mp_list_item_source').get().n, 3,
      'and its sources with it');
 
+  // --- shop mode ---
+  const shop = api.startShopping({ planId: plan.id });
+  eq(db.prepare('SELECT status FROM mp_plan WHERE id = ?').get(plan.id).status, 'shopping',
+     'starting a trip moves the plan into shopping');
+  eq(shop.lines.length, 3, 'the shop view has the three lines to buy');
+  eq(shop.lines.map((l) => l.sectionName),
+     ['Fruit & vegetables', 'Refrigerated', 'Dry goods'],
+     'ordered by the frozen walk order');
+  eq(shop.remaining, 3, 'nothing checked off yet');
+  assert(shop.lines.every((l) => l.sources.length === 1), 'every line still names its meal');
+
+  // The list is frozen: pack size and section come from the row, not a live
+  // join, so re-seeding mid-trip cannot move quantities in the aisle.
+  const frozen = db.prepare('SELECT * FROM mp_list_item WHERE plan_id = ? LIMIT 1').get(plan.id);
+  assert(frozen.pack_size !== null && frozen.pack_unit !== null, 'pack size is frozen onto the line');
+  assert(frozen.section_name !== null, 'section name is frozen onto the line');
+
+  const carrotLineId = shop.lines.find((l) => l.name === 'Carrot').id;
+  const afterCheck = api.checkListItem({ listItemId: carrotLineId });
+  eq(afterCheck.remaining, 2, 'checking a line leaves two remaining');
+  assert(afterCheck.lines.find((l) => l.id === carrotLineId).checked, 'and that line is checked');
+  eq(afterCheck.lastTouchedBy, 'test', 'the check-off records which device did it');
+  assert(afterCheck.lastTouchedAt, 'and when');
+
+  const afterUncheck = api.checkListItem({ listItemId: carrotLineId, checked: false });
+  eq(afterUncheck.remaining, 3, 'a mis-tap can be undone');
+
+  api.checkListItem({ listItemId: carrotLineId });
+  const noted = api.setSubstitutionNote({ listItemId: carrotLineId, note: '  took the big bag  ' });
+  eq(noted.lines.find((l) => l.id === carrotLineId).note, 'took the big bag',
+     'a substitution note is stored, trimmed');
+  eq(api.setSubstitutionNote({ listItemId: carrotLineId, note: '   ' })
+       .lines.find((l) => l.id === carrotLineId).note, null,
+     'and a blank note clears rather than storing whitespace');
+  api.setSubstitutionNote({ listItemId: carrotLineId, note: 'took the big bag' });
+
+  // Recomputing mid-trip must not empty the basket. This is the case the
+  // browser test cannot see: editing the plan while shopping.
+  api.saveShoppingList({ planId: plan.id });
+  const afterRecompute = api.shopScreen({ planId: plan.id });
+  const carrotAfter = afterRecompute.lines.find((l) => l.name === 'Carrot');
+  assert(carrotAfter.checked, 'a recompute preserves check-off state');
+  eq(carrotAfter.note, 'took the big bag', 'and the substitution note');
+  eq(afterRecompute.lastTouchedBy, 'test', 'and who last touched it');
+
+  // Text export, with checked lines struck through for WhatsApp.
+  assert(/~Carrot/.test(afterRecompute.text), 'the export strikes through checked lines');
+  assert(/\*Fruit & vegetables\*/.test(afterRecompute.text), 'and keeps section headers');
+  assert(/took the big bag/.test(afterRecompute.text), 'and carries substitution notes');
+
+  eq(api.finishShopping({ planId: plan.id }).status, 'active', 'finishing moves the plan to active');
+  throws(() => api.shopScreen({ planId: 999999 }), 'shopping a missing plan is an error');
+  throws(() => api.checkListItem({ listItemId: 999999 }), 'checking a missing line is an error');
+
+  // A line the pantry covers is not shopping: it stays in the database for the
+  // record but never reaches the aisle view.
+  api.updateItem({ itemId: carrotId, stock: 10000 });
+  api.saveShoppingList({ planId: plan.id });
+  const covered = api.shopScreen({ planId: plan.id });
+  assert(!covered.lines.some((l) => l.name === 'Carrot'), 'a fully covered line is not shown in the shop');
+  eq(db.prepare('SELECT COUNT(*) AS n FROM mp_list_item WHERE plan_id = ?').get(plan.id).n, 3,
+     'but it is still stored');
+  api.updateItem({ itemId: carrotId, stock: null });
+  api.saveShoppingList({ planId: plan.id });
+
   // --- archiving keeps history readable ---
   api.setMealArchived({ mealId: meal.id, archived: true });
   eq(api.mealsLibrary().meals.length, 0, 'an archived meal leaves the library');

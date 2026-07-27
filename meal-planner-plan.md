@@ -232,7 +232,7 @@ Do not build phases out of order. Phase 1 tells you whether the concept works fo
 | Promo folder access | Treat as manual paste first. Automated retrieval of a retailer's folder may breach their terms. Decide that separately, keep the import interface identical either way. |
 | Pack size surplus accumulates | Phase 4 waste report. If an ingredient shows up wasted twice, it should get an `avoid` rule. |
 | Over-planning creeps back in | Slot counts default low and the UI should show remaining servings against household size, not empty days to fill. |
-| Two-device conflict | Shop mode is single-writer per plan. Lock the plan to one device while status is `shopping`, or accept last-write-wins and show a timestamp. Decide before Phase 2. |
+| Two-device conflict | **Decided: last-write-wins with attribution.** A lock cannot be honestly enforced here — the two phones have no live channel (sync is manual bundle exchange) and in the store there is no network at all, so a lock could never be checked at the moment of writing. Every check-off is stamped with device and time, and the shop header names who last touched the list. |
 
 ---
 
@@ -241,4 +241,6 @@ Do not build phases out of order. Phase 1 tells you whether the concept works fo
 1. Which store, and does its section layout differ between the branches you use.
 2. Household size and whether both profiles have different targets or one shared target.
 3. Whether generation stays manual (Claude Code weekly) or gets automated later. Affects nothing before Phase 3.
-4. Plan lock versus last-write-wins for two phones.
+4. ~~Plan lock versus last-write-wins for two phones.~~ Decided in section 7:
+   last-write-wins with attribution, because a lock cannot be enforced by an
+   architecture with no shared server at shopping time.

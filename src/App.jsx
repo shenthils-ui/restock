@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Routes, Route, NavLink, Outlet } from 'react-router-dom';
+import { Routes, Route, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { rpc } from './rpc.js';
 import ListScreen from './screens/ListScreen.jsx';
 import ImportScreen from './screens/ImportScreen.jsx';
@@ -10,6 +10,7 @@ import SettingsScreen from './screens/SettingsScreen.jsx';
 import MealsLibraryScreen from './screens/MealsLibraryScreen.jsx';
 import MealsProfilesScreen from './screens/MealsProfilesScreen.jsx';
 import MealsPlanScreen from './screens/MealsPlanScreen.jsx';
+import MealsShopScreen from './screens/MealsShopScreen.jsx';
 
 function CenteredCard({ children }) {
   return (
@@ -127,6 +128,9 @@ function MealsLayout() {
 export default function App() {
   const [boot, setBoot] = useState(null);
   const [error, setError] = useState(null);
+  // Shop mode is a full-bleed screen with no navigation chrome: in a shop the
+  // only thing on screen should be the list.
+  const isShopMode = useLocation().pathname.startsWith('/shop');
 
   const doBoot = useCallback(async () => {
     setError(null);
@@ -172,9 +176,10 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20">
+    <div className={`min-h-screen bg-slate-50 ${isShopMode ? '' : 'pb-20'}`}>
       <ErrorBoundary>
       <Routes>
+        <Route path="/shop/:planId" element={<MealsShopScreen />} />
         <Route path="/" element={<ListScreen />} />
         <Route path="/import" element={<ImportScreen />} />
         <Route path="/catalog" element={<CatalogScreen />} />
@@ -189,6 +194,7 @@ export default function App() {
         <Route path="*" element={<ListScreen />} />
       </Routes>
       </ErrorBoundary>
+      {!isShopMode && (
       <nav className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around pb-[env(safe-area-inset-bottom)]" data-testid="bottom-nav">
         {navTabs.map((t) => (
           <NavLink
@@ -203,6 +209,7 @@ export default function App() {
           </NavLink>
         ))}
       </nav>
+      )}
     </div>
   );
 }

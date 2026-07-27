@@ -38,6 +38,23 @@ All notable changes to Restock. Format loosely follows
     parity against a frozen v1 schema) and `npm run verify:meals-ui` (screens
     driven in a real browser), both wired into `npm run verify`.
 
+- **Shop mode (Phase 2)** — schema version 3. A full-bleed in-store screen with
+  no navigation chrome: pinned section headers, one large row per item, tap
+  anywhere on the row to check it off, meal attribution as chips underneath,
+  and a substitution note per line. Works with no network and survives a
+  reload, which is the phase's acceptance criterion and is tested by putting
+  the browser genuinely offline before a single item is checked.
+  - Starting a trip **freezes** the list: pack size and section order are
+    copied onto the row, so re-importing the seed CSVs mid-week cannot move
+    quantities or reorder aisles while someone is standing in the shop.
+  - Recomputing a list mid-trip preserves check-off state and substitution
+    notes, keyed by ingredient — editing the plan must not empty the basket.
+  - **Two-phone conflicts: last-write-wins with attribution.** A lock is not
+    enforceable here — the phones have no live channel and there is no network
+    in the store — so every check-off is stamped with device and time and the
+    header names who last touched the list. Recorded in the spec.
+  - WhatsApp export from the frozen list, with checked lines struck through.
+
 ### Fixed
 - `migrate()` never advanced its version counter, so the first migration case
   added to it would have looped forever. Found while adding one.

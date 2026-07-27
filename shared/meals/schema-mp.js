@@ -120,6 +120,12 @@ CREATE TABLE IF NOT EXISTS mp_plan_slot (
 );
 CREATE INDEX IF NOT EXISTS idx_mp_plan_slot_plan ON mp_plan_slot(plan_id);
 
+-- A saved list is a FROZEN list. pack_size, pack_unit and section_sort are
+-- copied in at save time rather than joined at read time, so re-importing the
+-- seed CSVs mid-week cannot move quantities or reorder aisles while someone is
+-- standing in the shop. checked_by/checked_at carry the last-write-wins
+-- attribution: two phones have no live channel, so the only honest conflict
+-- story is "most recent write, and here is whose it was".
 CREATE TABLE IF NOT EXISTS mp_list_item (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   plan_id INTEGER NOT NULL REFERENCES mp_plan(id) ON DELETE CASCADE,
@@ -131,7 +137,13 @@ CREATE TABLE IF NOT EXISTS mp_list_item (
   buy_packs REAL NOT NULL DEFAULT 0,
   buy_qty REAL NOT NULL DEFAULT 0,
   checked INTEGER NOT NULL DEFAULT 0,
-  substituted_note TEXT
+  substituted_note TEXT,
+  pack_size REAL,
+  pack_unit TEXT,
+  section_name TEXT,
+  section_sort INTEGER,
+  checked_at TEXT,
+  checked_by TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_mp_list_item_plan ON mp_list_item(plan_id);
 
@@ -178,6 +190,19 @@ export const MP_SCHEMA_SQL = MP_TABLES_SQL;
 export const MP_MIGRATION_UP = `
 ${ITEM_NUTRITION_COLUMNS.map(([name, type]) => `ALTER TABLE items ADD COLUMN ${name} ${type};`).join('\n')}
 ${MP_TABLES_SQL}`;
+
+// Added to mp_list_item in schema v3 (shop mode). MP_TABLES_SQL above already
+// declares them, so a database arriving from v1 gets them from the CREATE
+// TABLE and a database already at v2 needs the ALTERs — addColumnIfMissing in
+// schema.js tells the two apart instead of freezing a copy of the v2 DDL here.
+export const LIST_ITEM_V3_COLUMNS = [
+  ['pack_size', 'REAL'],
+  ['pack_unit', 'TEXT'],
+  ['section_name', 'TEXT'],
+  ['section_sort', 'INTEGER'],
+  ['checked_at', 'TEXT'],
+  ['checked_by', 'TEXT'],
+];
 
 // There is no down-migration runner in this codebase — migrate() only walks
 // user_version forward. This is the reversal, kept beside the thing it

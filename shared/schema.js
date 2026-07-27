@@ -3,7 +3,9 @@
 
 import { SCHEMA_VERSION, DEFAULT_CATEGORIES, DEFAULT_UNIT_WORDS } from './constants.js';
 import { normalize } from './normalize.js';
-import { MP_SCHEMA_SQL, MP_MIGRATION_UP, ITEM_NUTRITION_COLUMNS } from './meals/schema-mp.js';
+import {
+  MP_SCHEMA_SQL, MP_MIGRATION_UP, ITEM_NUTRITION_COLUMNS, LIST_ITEM_V3_COLUMNS,
+} from './meals/schema-mp.js';
 
 const RESTOCK_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -173,6 +175,16 @@ export function initDb(db, nowIso = new Date().toISOString()) {
 // case MUST advance v or this loops forever. Whatever a case does has to leave
 // the database identical to what SCHEMA_SQL builds from scratch at the same
 // version — scripts/test-meals.mjs compares the two paths column by column.
+// SQLite has no ADD COLUMN IF NOT EXISTS. A migration that creates its tables
+// from the CURRENT schema will already have later columns, while a database
+// upgrading from the version in between will not, so the check has to be made
+// at runtime rather than assumed either way.
+function addColumnIfMissing(db, table, name, type) {
+  const existing = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (existing.some((c) => c.name === name)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+}
+
 export function migrate(db, fromVersion) {
   const run = db.transaction(() => {
     let v = fromVersion;
@@ -183,6 +195,14 @@ export function migrate(db, fromVersion) {
           // the mp_ tables. Additive only; nothing existing is restructured.
           db.exec(MP_MIGRATION_UP);
           v = 2;
+          break;
+        case 2:
+          // 2 -> 3: shop mode. Freezes pack size and section order onto the
+          // saved list, and records who checked a line and when.
+          for (const [name, type] of LIST_ITEM_V3_COLUMNS) {
+            addColumnIfMissing(db, 'mp_list_item', name, type);
+          }
+          v = 3;
           break;
         default:
           throw new Error(`No migration path from schema version ${v}`);
